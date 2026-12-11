@@ -235,7 +235,20 @@ function sold(s,id){let n=0;for(const x of s.sales)if(!x.void)for(const i of x.i
 const NS='不扣庫存',left=(s,p)=>p.qty===null?Infinity:p.qty-sold(s,p.id),qtyText=n=>n===null||n===Infinity?NS:n;
 // 保留中的訂單：還沒結帳，但畫面上的剩餘數量會先扣掉
 const heldN=id=>(S.held||[]).reduce((a,h)=>a+(h.cart[id]||0),0);
-const lines=s=>[...s.products.filter(p=>s.cart[p.id]).map(p=>({id:p.id,name:p.name,price:p.price,n:s.cart[p.id]})),...s.pre];
+// 組合優惠：貼紙任選 4 張 100 元（「美味貼紙-○○」系列除外），自動扣；手動加了同名的自訂商品就以手動為準
+const PROMO={match:/^(?!美味貼紙).*貼紙/,n:4,price:100,name:'貼紙促銷'};
+function promo(s){
+ if(s.pre.some(i=>i.adj&&i.name===PROMO.name))return[];
+ const it=s.products.filter(p=>s.cart[p.id]&&PROMO.match.test(p.name)),net=it.reduce((a,p)=>a+s.cart[p.id],0),sg=Math.sign(net),k=Math.floor(Math.abs(net)/PROMO.n);
+ if(!k)return[];
+ // 單價高的先湊組
+ const u=it.filter(p=>s.cart[p.id]*sg>0).flatMap(p=>Array(Math.abs(s.cart[p.id])).fill(p.price)).sort((a,b)=>b-a).slice(0,k*PROMO.n);
+ const off=u.reduce((a,x)=>a+x,0)-k*PROMO.price;
+ if(off<=0)return[];
+ const even=off%k===0;
+ return[{id:'promo',adj:true,auto:true,name:PROMO.name,price:-(even?off/k:off),n:sg*(even?k:1)}];
+}
+const lines=s=>[...s.products.filter(p=>s.cart[p.id]).map(p=>({id:p.id,name:p.name,price:p.price,n:s.cart[p.id]})),...promo(s),...s.pre];
 // 預購：現場手寫的商品，不在商品清單裡，也不扣庫存
 // 自訂商品（adj）：後台的折扣、運費等調整項目；sign 是預設加收或扣除，price 是後台預設金額
 const ADJ=[['折扣',-1],['折讓',-1],['訂金',1],['點數折抵',-1],['貼紙促銷',-1],['衣服促銷',-1],['運費',1,100],['美好運費優惠',1,20],['朝聖運費優惠',1,20],['浪人運費優惠',1,20],['短少',-1,1]];
@@ -289,7 +302,7 @@ function rSell(){
  if(!ps.length)$('grid').innerHTML=S.products.length?'<p class="empty">找不到這個商品</p>':'<div class="empty"><p>還沒有商品</p><button class="pri" data-a="gop">去新增商品</button></div>';
  const it=lines(S),n=it.reduce((a,i)=>a+(i.adj?0:Math.abs(i.n)),0);
  $('cn').textContent='購物車'+(n?`（${n} 件）`:'');
- $('cart').innerHTML=it.length?it.map(i=>{return `<div class="ci"><div><span>${i.n<0?'退貨：':''}${esc(label(i))}</span><b class="${i.price*i.n<0?'red':''}">${money(i.price*i.n)}</b></div><div><span style="color:var(--mut)">${money(i.price)}</span><span class="q"><button data-a="minus" data-id="${i.id}" aria-label="減少 ${esc(i.name)}">−</button><span>${i.n}</span><button data-a="plus" data-id="${i.id}" aria-label="增加 ${esc(i.name)}">＋</button></span></div></div>`}).join(''):'<p class="empty">點商品加入</p>';
+ $('cart').innerHTML=it.length?it.map(i=>{return `<div class="ci"><div><span>${i.n<0?'退貨：':''}${esc(label(i))}</span><b class="${i.price*i.n<0?'red':''}">${money(i.price*i.n)}</b></div><div><span style="color:var(--mut)">${money(i.price)}</span><span class="q">${i.auto?`自動優惠 × ${Math.abs(i.n)}`:`<button data-a="minus" data-id="${i.id}" aria-label="減少 ${esc(i.name)}">−</button><span>${i.n}</span><button data-a="plus" data-id="${i.id}" aria-label="增加 ${esc(i.name)}">＋</button>`}</span></div></div>`}).join(''):'<p class="empty">點商品加入</p>';
  $('total').textContent=money(sum(it));
  $('bhold').disabled=!it.length;$('heldbtn').hidden=!S.held.length;$('heldbtn').textContent=`保留中 ${S.held.length} 筆`;
  $('bcash').disabled=$('btrans').disabled=!it.length;
@@ -486,7 +499,7 @@ const act={
   if(lines(S).length&&!confirm('購物車裡還有商品，會被這筆取代，可以嗎？'))return;
   const ok=change(s=>{const x=s.sales.find(x=>x.id===voidId);if(!x||x.void)return false;
    x.void=true;s.cart={};s.pre=[];
-   for(const i of x.items){if(i.pre||i.adj)s.pre.push({...i,id:uid()});else if(s.products.some(p=>p.id===i.id)){s.cart[i.id]=(s.cart[i.id]||0)+i.n;if(!s.cart[i.id])delete s.cart[i.id]}}});
+   for(const i of x.items){if(i.auto)continue;if(i.pre||i.adj)s.pre.push({...i,id:uid()});else if(s.products.some(p=>p.id===i.id)){s.cart[i.id]=(s.cart[i.id]||0)+i.n;if(!s.cart[i.id])delete s.cart[i.id]}}});
   $('dv').close();if(!ok)return;
   returning=false;view='sell';render();toast('已作廢，商品放回購物車，改好再重新結帳');
  },
