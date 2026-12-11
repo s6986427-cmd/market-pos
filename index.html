@@ -76,6 +76,7 @@ dialog::backdrop{background:#0008}
 dialog h2{margin:0 0 14px}
 label{display:block;margin-bottom:12px;font-weight:600}
 label input,label textarea{margin-top:4px;font-weight:400}
+.ck{display:flex;align-items:center;gap:10px;min-height:48px}.ck input{width:24px;min-height:24px;margin:0}
 .quick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .big{font-size:36px;font-weight:700;margin-bottom:12px}
 .err{color:var(--red);min-height:1.45em;margin:4px 0 10px}
@@ -127,13 +128,14 @@ body:not(.locked)>#lock{display:none}
  <label>商品名稱<input id="pn" required maxlength="60" autocomplete="off"></label>
  <label>價格<input id="pp" required inputmode="numeric" autocomplete="off"></label>
  <label>帶出數量<input id="pq" required inputmode="numeric" autocomplete="off"></label>
+ <label class="ck"><input id="pk" type="checkbox">不扣庫存（像貼紙，可以一直賣）</label>
  <p class="err" id="pe" role="alert"></p>
  <div class="two"><button type="button" data-a="close">取消</button><button class="pri">儲存</button></div>
  <p style="margin:14px 0 0" id="pdelw"><button type="button" class="red" data-a="del">刪除這個商品</button></p>
 </form></dialog>
 
 <dialog id="dx"><form id="fx"><h2>從 Excel 貼上</h2>
- <label>依序三欄：商品名稱、價格、帶出數量<textarea id="xt" rows="8" required placeholder="招財貓貼紙&#9;60&#9;30"></textarea></label>
+ <label>從「市集POS商品清單」複製，衣服選 A～H 欄，文創小物選 A～C 欄<textarea id="xt" rows="8" required></textarea></label>
  <p>名稱已存在的商品，會更新價格和帶出數量。</p>
  <p class="err" id="xe" role="alert"></p>
  <div class="two"><button type="button" data-a="close">取消</button><button class="pri">匯入</button></div>
@@ -179,7 +181,8 @@ function change(fn){
 addEventListener('storage',e=>{if(e.key===KEY){S=load();render()}});
 
 function sold(s,id){let n=0;for(const x of s.sales)if(!x.void)for(const i of x.items)if(i.id===id)n+=i.n;return n}
-const left=(s,p)=>p.qty-sold(s,p.id);
+// qty 為 null＝不扣庫存，可以一直賣
+const NS='不扣庫存',left=(s,p)=>p.qty===null?Infinity:p.qty-sold(s,p.id),qtyText=n=>n===null||n===Infinity?NS:n;
 const lines=s=>s.products.filter(p=>s.cart[p.id]>0).map(p=>({id:p.id,name:p.name,price:p.price,n:s.cart[p.id]}));
 const sum=it=>it.reduce((a,i)=>a+i.price*i.n,0);
 function totals(e){const r={cash:0,trans:0,cn:0,tn:0};for(const x of e.sales)if(!x.void){if(x.pay==='cash'){r.cash+=x.total;r.cn++}else{r.trans+=x.total;r.tn++}}r.all=r.cash+r.trans;return r}
@@ -196,7 +199,7 @@ function rSell(){
  const q=$('find').value.trim().toLowerCase(), ps=S.products.filter(p=>p.name.toLowerCase().includes(q));
  $('find').hidden=S.products.length<9&&!q;
  $('grid').innerHTML=ps.map(p=>{const c=S.cart[p.id]||0,l=left(S,p)-c;
-  return `<button class="p ${c?'in':''} ${l<=3?'low':''}" data-a="plus" data-id="${p.id}" ${l<=0?'disabled':''}><strong>${esc(p.name)}</strong>${c?`<i>${c}</i>`:''}<span class="pr">${money(p.price)}</span><span class="st">${l>0?'剩 '+l:c?'已全放入購物車':'賣完'}</span></button>`}).join('');
+  return `<button class="p ${c?'in':''} ${l<=3?'low':''}" data-a="plus" data-id="${p.id}" ${l<=0?'disabled':''}><strong>${esc(p.name)}</strong>${c?`<i>${c}</i>`:''}<span class="pr">${money(p.price)}</span><span class="st">${l===Infinity?NS:l>0?'剩 '+l:c?'已全放入購物車':'賣完'}</span></button>`}).join('');
  if(!ps.length)$('grid').innerHTML=S.products.length?'<p class="empty">找不到這個商品</p>':'<div class="empty"><p>還沒有商品</p><button class="pri" data-a="gop">去新增商品</button></div>';
  const it=lines(S),n=it.reduce((a,i)=>a+i.n,0);
  $('cn').textContent='購物車'+(n?`（${n} 件）`:'');
@@ -206,10 +209,10 @@ function rSell(){
  $('bcash').disabled=$('btrans').disabled=!it.length;
 }
 function rProd(){
- $('plist').innerHTML=S.products.length?`<div class="tb"><table><thead><tr><th>商品</th><th>價格</th><th>帶出</th><th>已賣</th><th>剩餘</th><th></th></tr></thead><tbody>${S.products.map(p=>`<tr><td>${esc(p.name)}</td><td>${money(p.price)}</td><td>${p.qty}</td><td>${sold(S,p.id)}</td><td><b>${left(S,p)}</b></td><td><button data-a="edit" data-id="${p.id}">修改</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">還沒有商品，可以一個一個新增，或從 Excel 整批貼上。</p>';
+ $('plist').innerHTML=S.products.length?`<div class="tb"><table><thead><tr><th>商品</th><th>價格</th><th>帶出</th><th>已賣</th><th>剩餘</th><th></th></tr></thead><tbody>${S.products.map(p=>`<tr><td>${esc(p.name)}</td><td>${money(p.price)}</td><td>${qtyText(p.qty)}</td><td>${sold(S,p.id)}</td><td>${p.qty===null?'—':`<b>${left(S,p)}</b>`}</td><td><button data-a="edit" data-id="${p.id}">修改</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">還沒有商品，可以一個一個新增，或從 Excel 整批貼上。</p>';
 }
 // 每樣商品賣出件數與金額，用成交當時的價格
-function byItem(e){return e.products.map(p=>{let n=0,a=0;for(const x of e.sales)if(!x.void)for(const i of x.items)if(i.id===p.id){n+=i.n;a+=i.n*i.price}return{name:p.name,price:p.price,qty:p.qty,n,a,left:p.qty-n}})}
+function byItem(e){return e.products.map(p=>{let n=0,a=0;for(const x of e.sales)if(!x.void)for(const i of x.items)if(i.id===p.id){n+=i.n;a+=i.n*i.price}return{name:p.name,price:p.price,qty:qtyText(p.qty),n,a,left:p.qty===null?'—':p.qty-n}})}
 function rReport(){
  const t=totals(S);
  $('rep').innerHTML=`<div class="sum"><div>總營業額<b>${money(t.all)}</b>${t.cn+t.tn} 筆</div><div>現金<b>${money(t.cash)}</b>${t.cn} 筆</div><div>轉帳<b>${money(t.trans)}</b>${t.tn} 筆</div></div>
@@ -265,7 +268,7 @@ $('lock').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('lb')
 };
 
 let editId=null,pay='cash',payTotal=0;
-function openProd(p){editId=p?p.id:null;$('fpt').textContent=p?'修改商品':'新增商品';$('pn').value=p?p.name:'';$('pp').value=p?p.price:'';$('pq').value=p?p.qty:'';$('pe').textContent='';$('pdelw').hidden=!p;$('dp').showModal()}
+function openProd(p){editId=p?p.id:null;$('fpt').textContent=p?'修改商品':'新增商品';$('pn').value=p?p.name:'';$('pp').value=p?p.price:'';$('pk').checked=!!p&&p.qty===null;$('pq').value=p&&p.qty!==null?p.qty:'';$('pq').disabled=$('pk').checked;$('pe').textContent='';$('pdelw').hidden=!p;$('dp').showModal()}
 function openPay(kind){
  const it=lines(S);if(!it.length)return;
  pay=kind;payTotal=sum(it);$('ct').textContent=payName(kind)+'收款';$('cto').textContent=money(payTotal);
@@ -276,6 +279,7 @@ function openPay(kind){
 function showChange(){const r=int($('cr').value);$('cc').textContent=r!==null&&r>=payTotal?'找 '+money(r-payTotal):''}
 $('cr').oninput=()=>{$('ce').textContent='';showChange()};
 $('find').oninput=rSell;
+$('pk').onchange=()=>{$('pq').disabled=$('pk').checked};
 
 const act={
  lock:()=>{sessionStorage.removeItem(LK);showLock('login')},chpw:()=>showLock('change'),lockcancel:()=>{if(!busy)unlock()},
@@ -288,7 +292,7 @@ const act={
  add:()=>openProd(null),edit:id=>openProd(S.products.find(p=>p.id===id)),
  paste:()=>{$('xt').value='';$('xe').textContent='';$('dx').showModal()},
  close:()=>document.querySelectorAll('dialog[open]').forEach(d=>d.close()),
- copy:async()=>{try{await navigator.clipboard.writeText(S.products.map(p=>[p.name,p.price,p.qty].join('\t')).join('\n'));toast('已複製，可以貼到 Excel 或另一台裝置')}catch(e){toast('這個瀏覽器不允許複製')}},
+ copy:async()=>{try{await navigator.clipboard.writeText(S.products.map(p=>[p.name,p.price,qtyText(p.qty)].join('\t')).join('\n'));toast('已複製，可以貼到 Excel 或另一台裝置')}catch(e){toast('這個瀏覽器不允許複製')}},
  del:()=>{
   if(S.sales.some(x=>x.items.some(i=>i.id===editId))){$('pe').textContent='這場已經賣過，不能刪除。不賣了可以把帶出數量改成已賣數量。';return}
   if(confirm('刪除「'+$('pn').value+'」？')&&change(s=>{s.products=s.products.filter(p=>p.id!==editId);delete s.cart[editId]}))$('dp').close()},
@@ -296,7 +300,7 @@ const act={
  csv:()=>exportCsv(S),csvold:i=>exportCsv(S.archive[i]),
  rename:()=>{const n=prompt('場次名稱',S.event);if(n&&n.trim())change(s=>{s.event=n.trim()})},
  newev:()=>{const n=prompt('結束「'+S.event+'」並開新場次。\n這場會移到「過去場次」，商品會保留，帶出數量改為目前剩餘。\n\n新場次名稱：',today()+' 市集');
-  if(n&&n.trim()&&change(s=>{const e={event:s.event,products:s.products,sales:s.sales};s.archive.push(e);s.products=e.products.map(p=>({...p,qty:left(e,p)}));s.sales=[];s.cart={};s.event=n.trim()}))toast('已開新場次，請確認帶出數量')}
+  if(n&&n.trim()&&change(s=>{const e={event:s.event,products:s.products,sales:s.sales};s.archive.push(e);s.products=e.products.map(p=>({...p,qty:p.qty===null?null:left(e,p)}));s.sales=[];s.cart={};s.event=n.trim()}))toast('已開新場次，請確認帶出數量')}
 };
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
@@ -304,25 +308,31 @@ document.addEventListener('click',e=>{
  if(b.dataset.a)act[b.dataset.a](b.dataset.id);
 });
 $('fp').onsubmit=e=>{e.preventDefault();
- const name=$('pn').value.trim(),price=int($('pp').value),qty=int($('pq').value),err=m=>$('pe').textContent=m;
- if(!name)return err('請填商品名稱');if(price===null)return err('價格請填整數');if(qty===null)return err('帶出數量請填整數');
+ const name=$('pn').value.trim(),price=int($('pp').value),nostock=$('pk').checked,qty=nostock?null:int($('pq').value),err=m=>$('pe').textContent=m;
+ if(!name)return err('請填商品名稱');if(price===null)return err('價格請填整數');if(qty===null&&!nostock)return err('帶出數量請填整數');
  if(S.products.some(p=>p.name===name&&p.id!==editId))return err('已經有同名的商品');
- if(editId&&qty<sold(S,editId))return err('帶出數量不能少於已賣的 '+sold(S,editId)+' 件');
+ if(editId&&!nostock&&qty<sold(S,editId))return err('帶出數量不能少於已賣的 '+sold(S,editId)+' 件');
  if(change(s=>{const p=s.products.find(p=>p.id===editId);if(p){Object.assign(p,{name,price,qty});const m=left(s,p);if(s.cart[p.id]>m){if(m>0)s.cart[p.id]=m;else delete s.cart[p.id]}}else s.products.push({id:uid(),name,price,qty})}))$('dp').close();
 };
 $('fx').onsubmit=e=>{e.preventDefault();
- const rows=[],bad=[],seen=new Set();
+ let skip=0;const rows=[],bad=[],seen=new Set();
  $('xt').value.split(/\r?\n/).forEach((l,i)=>{if(!l.trim())return;
   const c=(l.includes('\t')?l.split('\t'):l.split(/[,，]/)).map(x=>x.trim());
-  const price=int(c[1]??''),qty=int(c[2]??'');
-  if(i===0&&price===null&&qty===null&&c.length>=3)return; // 標題列
-  const old=S.products.find(p=>p.name===c[0]);
-  if(!c[0]||price===null||qty===null)bad.push(`第 ${i+1} 行看不懂：${l.trim().slice(0,30)}`);
-  else if(seen.has(c[0]))bad.push(`第 ${i+1} 行商品重複：${c[0]}`);
-  else if(old&&qty<sold(S,old.id))bad.push(`第 ${i+1} 行帶出數量少於已賣數量：${c[0]}`);
-  else{seen.add(c[0]);rows.push({name:c[0],price,qty})}});
+  if(c[0]==='商品名稱')return; // 標題列
+  if(c[0]&&(c.length===3||c.length>=8)&&c.slice(2,8).every(x=>x==='')){skip++;return} // 沒填數量＝這場不帶
+  // 三欄＝名稱、價格、數量；八欄＝名稱、價格、S～3XL 數量
+  const price=int(c[1]??''),wide=c.length>=8;
+  if(!c[0]||price===null||(!wide&&c.length!==3)){bad.push(`第 ${i+1} 行看不懂：${l.trim().slice(0,30)}`);return}
+  const cells=wide?['S','M','L','XL','2XL','3XL'].map((z,k)=>[z,c[k+2]]).filter(x=>x[1]!==''):[['',c[2]]];
+  for(const[z,v]of cells){
+   const name=z?c[0]+' '+z:c[0],qty=/^不扣(庫存)?$/.test(v)?null:int(v),old=S.products.find(p=>p.name===name);
+   if(qty===null&&!v.startsWith('不扣'))bad.push(`第 ${i+1} 行數量看不懂：${name}`);
+   else if(seen.has(name))bad.push(`第 ${i+1} 行商品重複：${name}`);
+   else if(old&&qty!==null&&qty<sold(S,old.id))bad.push(`第 ${i+1} 行帶出數量少於已賣數量：${name}`);
+   else{seen.add(name);rows.push({name,price,qty})}
+  }});
  if(bad.length||!rows.length){$('xe').textContent=bad.length?bad.slice(0,4).join('；')+'。修正後再匯入。':'沒有可以匯入的商品';return}
- if(change(s=>{for(const r of rows){const p=s.products.find(p=>p.name===r.name);if(p)Object.assign(p,r);else s.products.push({id:uid(),...r})}s.cart={}})){$('dx').close();toast(`已匯入 ${rows.length} 樣商品`)}
+ if(change(s=>{for(const r of rows){const p=s.products.find(p=>p.name===r.name);if(p)Object.assign(p,r);else s.products.push({id:uid(),...r})}s.cart={}})){$('dx').close();toast(`已匯入 ${rows.length} 樣商品`+(skip?`，略過 ${skip} 列沒填數量的`:''))}
 };
 $('fc').onsubmit=e=>{e.preventDefault();
  const raw=$('cr').value.trim(),r=pay==='cash'?(raw?int(raw):payTotal):payTotal;
