@@ -142,9 +142,8 @@ body:not(.locked)>#lock{display:none}
  <div class="two"><button type="button" data-a="close">取消</button><button class="pri">匯入</button></div>
 </form></dialog>
 
-<dialog id="dj"><form id="fj"><h2>自訂商品</h2>
+<dialog id="dj"><form id="fj"><h2 id="jt">自訂商品</h2>
  <div class="quick seg" id="jq"></div>
- <div class="two seg" style="margin-bottom:12px"><button type="button" id="jp" data-a="adjplus">加收</button><button type="button" id="jm" data-a="adjminus">扣除</button></div>
  <div class="two f"><label>金額<input id="ja" required inputmode="numeric" autocomplete="off"></label>
  <label>數量<input id="jn" required inputmode="numeric" autocomplete="off"></label></div>
  <p class="err" id="je" role="alert"></p>
@@ -295,7 +294,7 @@ $('lock').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('lb')
  finally{busy=false;$('lb').disabled=false}
 };
 
-let adjName='',adjSign=-1;function setSign(v){adjSign=v;$('jp').setAttribute('aria-pressed',v>0);$('jm').setAttribute('aria-pressed',v<0)}
+let adjName='',adjSign=-1;
 let editId=null,pay='cash',payTotal=0;
 function openProd(p){editId=p?p.id:null;$('fpt').textContent=p?'修改商品':'新增商品';$('pn').value=p?p.name:'';$('pp').value=p?p.price:'';$('pk').checked=!!p&&p.qty===null;$('pq').value=p&&p.qty!==null?p.qty:'';$('pq').disabled=$('pk').checked;$('pe').textContent='';$('pdelw').hidden=!p;$('dp').showModal()}
 function openPay(kind){
@@ -313,14 +312,13 @@ $('pk').onchange=()=>{$('pq').disabled=$('pk').checked};
 
 const act={
  lock:()=>{sessionStorage.removeItem(LK);showLock('login')},chpw:()=>showLock('change'),lockcancel:()=>{if(!busy)unlock()},
- plus:id=>change(s=>{const q=s.pre.find(i=>i.id===id);if(q){q.n++;return}const p=s.products.find(p=>p.id===id);if(!p)return false;s.cart[id]=(s.cart[id]||0)+1;if(!s.cart[id])delete s.cart[id]}),
+ plus:id=>change(s=>{const q=s.pre.find(i=>i.id===id);if(q){if(!++q.n)s.pre=s.pre.filter(i=>i!==q);return}const p=s.products.find(p=>p.id===id);if(!p)return false;s.cart[id]=(s.cart[id]||0)+1;if(!s.cart[id])delete s.cart[id]}),
  tile:id=>returning?change(s=>{if(!s.products.some(p=>p.id===id))return false;s.cart[id]=(s.cart[id]||0)-1;if(!s.cart[id])delete s.cart[id]}):act.plus(id),
  ret:()=>{returning=!returning;rSell()},
- minus:id=>change(s=>{const q=s.pre.find(i=>i.id===id);if(q){if(--q.n<1)s.pre=s.pre.filter(i=>i!==q);return}if(!s.cart[id])return false;if(!--s.cart[id])delete s.cart[id]}),
+ minus:id=>change(s=>{const q=s.pre.find(i=>i.id===id);if(q){if(!--q.n)s.pre=s.pre.filter(i=>i!==q);return}if(!s.cart[id])return false;if(!--s.cart[id])delete s.cart[id]}),
  clear:()=>{returning=false;change(s=>{s.cart={};s.pre=[]})},
- adj:()=>{$('jq').innerHTML=ADJ.map(([n],i)=>`<button type="button" data-a="adjpick" data-id="${i}">${n}</button>`).join('');adjName='';$('ja').value='';$('jn').value=1;$('je').textContent='';setSign(-1);$('dj').showModal()},
- adjpick:i=>{const[n,sg,a]=ADJ[i];adjName=n;document.querySelectorAll('#jq button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===i));$('je').textContent='';setSign(sg);$('ja').value=a||'';$('jn').value=1;if(!a)$('ja').focus()},
- adjplus:()=>setSign(1),adjminus:()=>setSign(-1),
+ adj:()=>{$('jq').innerHTML=ADJ.map(([n],i)=>`<button type="button" data-a="adjpick" data-id="${i}">${n}</button>`).join('');adjName='';$('ja').value='';$('jn').value=1;$('je').textContent='';$('jt').textContent=returning?'自訂商品（退回）':'自訂商品';$('dj').showModal()},
+ adjpick:i=>{const[n,sg,a]=ADJ[i];adjName=n;document.querySelectorAll('#jq button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===i));$('je').textContent='';adjSign=sg;$('ja').value=a||'';$('jn').value=1;if(!a)$('ja').focus()},
  pre:()=>{$('fo').reset();$('on').value=1;$('oe').textContent='';$('do').showModal()},
  cash:()=>openPay('cash'),trans:()=>openPay('trans'),
  recv:id=>{$('cr').value=id;$('ce').textContent='';showChange()},
@@ -352,7 +350,7 @@ $('fp').onsubmit=e=>{e.preventDefault();
 $('fj').onsubmit=e=>{e.preventDefault();
  const a=int($('ja').value),n=int($('jn').value),err=m=>$('je').textContent=m;
  if(!adjName)return err('請先選一個項目');if(!a)return err('金額請填 1 以上的整數');if(!n)return err('數量請填 1 以上的整數');
- if(change(s=>{s.pre.push({id:uid(),adj:true,name:adjName,price:a*adjSign,n})}))$('dj').close();
+ if(change(s=>{s.pre.push({id:uid(),adj:true,name:adjName,price:a*adjSign,n:returning?-n:n})}))$('dj').close();
 };
 $('fo').onsubmit=e=>{e.preventDefault();
  const name=$('oa').value.trim(),price=int($('op').value),n=int($('on').value),err=m=>$('oe').textContent=m;
