@@ -86,11 +86,22 @@ label input,label textarea{margin-top:4px;font-weight:400}
  aside{border-left:0;border-top:1px solid var(--line);max-height:52dvh}
  #grid{grid-template-columns:1fr 1fr}.tot b{font-size:26px}
 }
+body.locked>:not(#lock):not(#warn){display:none!important}
+body:not(.locked)>#lock{display:none}
+#lock{margin:auto;width:min(400px,calc(100vw - 32px));background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px}
+#lock h1{font-size:24px;margin:0 0 14px}
 </style>
 </head>
-<body>
+<body class="locked">
+<form id="lock"><h1 id="lt"></h1><p id="lm"></p>
+ <label>密碼<input id="l1" type="password" required autocomplete="off"></label>
+ <label id="l2w">再輸入一次<input id="l2" type="password" autocomplete="off"></label>
+ <p class="err" id="le" role="alert"></p>
+ <button class="pri" id="lb" style="width:100%"></button>
+ <button type="button" id="lc" data-a="lockcancel" style="width:100%;margin-top:10px">取消</button>
+</form>
 <div id="warn" role="alert" hidden></div>
-<header><b id="title"></b><nav aria-label="頁面"><button data-v="sell">結帳</button><button data-v="prod">商品</button><button data-v="report">結算</button></nav></header>
+<header><b id="title"></b><nav aria-label="頁面"><button data-v="sell">結帳</button><button data-v="prod">商品</button><button data-v="report">結算</button><button data-a="lock">鎖定</button></nav></header>
 
 <main id="sell" hidden>
  <div class="left"><input id="find" type="search" placeholder="搜尋商品" aria-label="搜尋商品"><div id="grid"></div></div>
@@ -108,7 +119,7 @@ label input,label textarea{margin-top:4px;font-weight:400}
 </div></main>
 
 <main id="report" hidden><div class="wrap">
- <div class="bar"><button class="pri" data-a="csv">匯出 CSV</button><button data-a="rename">場次名稱</button><button data-a="newev">結束這場，開新場次</button></div>
+ <div class="bar"><button class="pri" data-a="csv">匯出 CSV</button><button data-a="rename">場次名稱</button><button data-a="chpw">更改密碼</button><button data-a="newev">結束這場，開新場次</button></div>
  <div id="rep"></div>
 </div></main>
 
@@ -221,6 +232,38 @@ async function exportCsv(e){
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
 
+// 密碼鎖：密碼只以雜湊存在這台裝置，網頁原始碼裡沒有密碼
+const LK=KEY+'-lock';let lmode='',busy=false;
+const hex=u=>[...u].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
+ return hex(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:200000},k,256)))}
+function showLock(mode){
+ lmode=mode;document.querySelectorAll('dialog[open]').forEach(d=>d.close());document.body.classList.add('locked');
+ const set=mode==='set'||mode==='new';
+ $('lt').textContent=set?(mode==='set'?'設定登入密碼':'設定新密碼'):mode==='change'?'更改密碼':'市集 POS';
+ $('lm').textContent=set?'至少 4 個字。請記下來，忘記就打不開這台裝置上的紀錄。':mode==='change'?'請先輸入目前的密碼。':'';
+ $('lm').hidden=!$('lm').textContent;$('l2w').hidden=!set;$('l1').value=$('l2').value='';$('le').textContent='';
+ $('lb').textContent=set?'儲存並登入':mode==='change'?'下一步':'登入';$('lc').hidden=!(mode==='change'||mode==='new');
+}
+function unlock(){sessionStorage.setItem(LK,'1');$('l1').value=$('l2').value='';document.body.classList.remove('locked');render()}
+$('lock').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('lb').disabled=true;$('le').textContent='';
+ const pw=$('l1').value,m=lmode;
+ try{
+  if(m==='set'||m==='new'){
+   if(pw.trim().length<4)return void($('le').textContent='密碼至少 4 個字');
+   if(pw!==$('l2').value)return void($('le').textContent='兩次輸入的密碼不一樣');
+   if(m==='set'&&localStorage.getItem(LK))return showLock('login');
+   const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
+   localStorage.setItem(LK,JSON.stringify({salt,hash:await hashPw(pw,salt)}));unlock();toast('密碼已設定');
+  }else{
+   const l=JSON.parse(localStorage.getItem(LK));
+   if(await hashPw(pw,l.salt)!==l.hash){await new Promise(r=>setTimeout(r,1000));$('l1').value='';$('le').textContent='密碼不對，請再試一次';return}
+   m==='change'?showLock('new'):unlock();
+  }
+ }catch(x){$('le').textContent='無法處理密碼：'+x.message}
+ finally{busy=false;$('lb').disabled=false}
+};
+
 let editId=null,pay='cash',payTotal=0;
 function openProd(p){editId=p?p.id:null;$('fpt').textContent=p?'修改商品':'新增商品';$('pn').value=p?p.name:'';$('pp').value=p?p.price:'';$('pq').value=p?p.qty:'';$('pe').textContent='';$('pdelw').hidden=!p;$('dp').showModal()}
 function openPay(kind){
@@ -235,6 +278,7 @@ $('cr').oninput=()=>{$('ce').textContent='';showChange()};
 $('find').oninput=rSell;
 
 const act={
+ lock:()=>{sessionStorage.removeItem(LK);showLock('login')},chpw:()=>showLock('change'),lockcancel:()=>{if(!busy)unlock()},
  plus:id=>change(s=>{const p=s.products.find(p=>p.id===id);if(!p||left(s,p)<=(s.cart[id]||0))return false;s.cart[id]=(s.cart[id]||0)+1}),
  minus:id=>change(s=>{if(--s.cart[id]>0);else delete s.cart[id]}),
  clear:()=>change(s=>{s.cart={}}),
@@ -290,7 +334,7 @@ $('fc').onsubmit=e=>{e.preventDefault();
   s.sales.push({id:uid(),t:Date.now(),items:it,pay,total:payTotal,received:r});s.cart={}});
  $('dc').close();toast(ok?`${payName(pay)} ${money(payTotal)} 完成`+(r>payTotal?`，找 ${money(r-payTotal)}`:''):msg);
 };
-render();
+if(!localStorage.getItem(LK))showLock('set');else if(sessionStorage.getItem(LK))unlock();else showLock('login');
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
