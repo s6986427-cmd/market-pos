@@ -297,7 +297,7 @@ function loadPhotos(){
 const photoIx=n=>Object.keys(PH).indexOf(n);
 const tile=(name,price,c,l,a,id,more='')=>`<button class="p ${c?'in':''} ${l<=3?'low':''}" data-a="${a}" data-id="${id}">${a!=='size'&&photoIx(name)>=0?`<span class="ph ph-${photoIx(name)}"></span>`:''}<strong>${esc(name)}</strong>${c?`<i>${c}</i>`:''}<span class="pr">${money(price)}${more}</span><span class="st">${l===Infinity?NS:l<=0&&!returning?'售完，按此預購':'剩 '+Math.max(0,l)}</span></button>`;
 // 大品項：沒特別指定就自動分，跟 Excel 三個分頁一致
-const CATS=['衣服','文創小物','春聯斗方'];
+const CATS=['台南浪漫Ｔ','台南富貴Ｔ','朝聖系列Ｔ','高雄系列Ｔ','衣服','文創小物','朝聖小物','春聯斗方']; // 分頁固定順序，其他的排在後面
 const catOf=p=>p.cat||(sizeOf(p)?'衣服':/春聯|斗方/.test(p.name)?'春聯斗方':'文創小物');
 const catsOf=ps=>[...new Set([...CATS,...ps.map(catOf)])].filter(c=>ps.some(p=>catOf(p)===c));
 const byCat=ps=>catsOf(ps).flatMap(c=>ps.filter(p=>catOf(p)===c));
@@ -375,7 +375,7 @@ function rAn(){
  const {ds,d,E}=dayView(),t=totals(E);
  const rk=ranks(E).map(o=>{
   const st=E.styles.find(x=>x.name===o.name),cl=!!st||o.cat==='衣服'||Object.keys(o.z).length>0,known=E.products.some(p=>p.name===o.name);
-  let g=st?st.g:cl||!known?'其他':o.cat;if(g==='高雄'||g==='嘉義')g='美好城市';if(!SERIES.some(x=>x[0]===g))g='其他';
+  let g=st?st.g:cl||!known?'其他':o.cat;if(g==='高雄'||g==='嘉義')g='美好城市';if(g==='朝聖小物')g='朝聖';if(!SERIES.some(x=>x[0]===g))g='其他';
   const m=/^(.+?)(?:[(（](黑|白|灰)[)）]|[-_](黑|白|灰))$/.exec(o.name);
   return{...o,g,cl,base:m?m[1]:o.name,c:m?m[2]||m[3]:''};
  });
@@ -575,11 +575,15 @@ $('fi').onchange=async()=>{
  let d;try{d=JSON.parse(await f.text())}catch(e){}
  if(d&&d.type==='market-pos-backup')return restore(d);
  const okInt=n=>Number.isInteger(n)&&n>=0&&n<1e7,ps=d&&d.products,ph=d&&d.photos||{};
- if(!d||d.type!=='market-pos'||!Array.isArray(ps)||new Set(ps.map(p=>p&&p.name)).size!==ps.length||!ps.every(p=>p&&typeof p.name==='string'&&p.name.trim()&&okInt(p.price)&&(p.qty===null||okInt(p.qty)))||!Object.values(ph).every(u=>typeof u==='string'&&PHRE.test(u))||(d.styles!==undefined&&!validStyles(d.styles)))return alert('這不是市集 POS 的商品檔，沒有匯入任何東西。');
- if(!confirm(`匯入 ${ps.length} 樣商品、${Object.keys(ph).length} 張照片？\n同名的商品會更新價格和帶出數量。`))return;
+ if(!d||d.type!=='market-pos'||!Array.isArray(ps)||new Set(ps.map(p=>p&&p.name)).size!==ps.length||!ps.every(p=>p&&typeof p.name==='string'&&p.name.trim()&&okInt(p.price)&&(p.qty===null||okInt(p.qty))&&(p.cat===undefined||typeof p.cat==='string'&&p.cat.trim()&&p.cat.length<=20))||!Object.values(ph).every(u=>typeof u==='string'&&PHRE.test(u))||(d.styles!==undefined&&!validStyles(d.styles)))return alert('這不是市集 POS 的商品檔，沒有匯入任何東西。');
+ // 商品檔裡沒有、這場也還沒賣過或保留的商品一起移除；賣過的留著，紀錄才對得上
+ const names=new Set(ps.map(p=>p.name)),used=id=>S.sales.some(x=>x.items.some(i=>i.id===id))||S.held.some(h=>h.cart[id]),gone=S.products.filter(p=>!names.has(p.name)&&!used(p.id)),stay=S.products.filter(p=>!names.has(p.name)&&used(p.id));
+ if(!confirm(`匯入 ${ps.length} 樣商品、${Object.keys(ph).length} 張照片？\n同名的商品會更新價格和帶出數量。`+(gone.length?`\n商品檔裡沒有的 ${gone.length} 樣會移除。`:'')+(stay.length?`\n已經賣過的 ${stay.length} 樣不在商品檔裡，會保留。`:'')))return;
  let photoOk=true;
  try{localStorage.setItem(PK,JSON.stringify({...PH,...ph}));loadPhotos()}catch(e){photoOk=false}
- if(change(s=>{for(const {name,price,qty} of ps){const p=s.products.find(p=>p.name===name);if(p)Object.assign(p,{price,qty});else s.products.push({id:uid(),name,price,qty})}if(d.styles)s.styles=d.styles;s.cart={}}))toast(`已匯入 ${ps.length} 樣商品`+(photoOk?'':'，但照片存不下'));
+ if(change(s=>{const g=new Set(gone.map(p=>p.id));s.products=s.products.filter(p=>!g.has(p.id));for(const k of g)delete s.cart[k];for(const {name,price,qty,cat} of ps){let p=s.products.find(p=>p.name===name);if(p)Object.assign(p,{price,qty});else s.products.push(p={id:uid(),name,price,qty});delete p.cat;if(cat&&cat!==catOf(p))p.cat=cat}
+  // 排序照商品檔，分頁順序才會一樣；不在檔案裡的（賣過的）排最後
+  const ix=new Map(ps.map((p,i)=>[p.name,i]));s.products.sort((a,b)=>(ix.has(a.name)?ix.get(a.name):1e9)-(ix.has(b.name)?ix.get(b.name):1e9));if(d.styles)s.styles=d.styles;s.cart={}}))toast(`已匯入 ${ps.length} 樣商品`+(photoOk?'':'，但照片存不下'));
 };
 $('pk').onchange=()=>{$('pq').disabled=$('pk').checked};
 
